@@ -7,6 +7,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400&display=swap" rel="stylesheet">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
 <style>
 /* Identidade Nexxa — mesmo layout da Torre de Controle */
 :root{--nx-g1:#0B3B22;--nx-g2:#2E8B4A;--nx-g3:#45A85F;--nx-soft:#EAF5EE;--bg:#F4F7F5;--card:#FFFFFF;--ink:#16241B;--muted:#5B6B61;--line:#E1E9E3;--ok:#1E8E4A;--warn:#D08A06;--bad:#C8382D;--radius:8px;color-scheme:light}
@@ -24,7 +25,9 @@ main{max-width:1180px;margin:0 auto;padding:20px 20px 40px;display:flex;flex-dir
 .lead{margin:0;color:var(--muted)}
 .lead b{color:var(--ink);font-weight:500}
 /* cards de envio */
-.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}@media(max-width:1100px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.ctl-b{display:inline-block;font-size:11px;font-weight:600;border:1px solid;border-radius:999px;padding:0 7px;margin-right:4px}
+tr.ctl-dif td{background:#FFF8F6}
 .drop{background:#fff;border:1px solid var(--line);border-top:3px solid var(--nx-g2);border-radius:var(--radius);padding:16px 18px;cursor:pointer;transition:background .15s,border-color .15s;box-shadow:0 1px 2px rgba(16,40,24,.05);display:flex;flex-direction:column;gap:4px;min-width:0}
 .drop:hover,.drop.over{background:var(--nx-soft);border-color:var(--nx-g3)}
 .drop:focus-visible{outline:2px solid var(--nx-g3);outline-offset:2px}
@@ -70,6 +73,15 @@ tbody tr:hover td,tr:hover td{background:#F7FBF8}
 td.seq{font-weight:600;color:var(--nx-g1)}td.none{color:var(--bad)}
 .scroll{max-height:460px;overflow:auto;border:1px solid var(--line);border-radius:var(--radius)}
 .hidden{display:none !important}
+#paletes h4{margin:16px 0 8px;font-size:13px;font-weight:600;color:var(--nx-g1)}
+#paletes .lead{margin:12px 0}
+.pal-map{overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius);padding:8px;background:#fff}
+.nx-filtro-row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end}
+.nx-filtro label{display:flex;flex-direction:column;gap:4px;font-size:12px;font-weight:500;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.nx-input{font:inherit;font-size:14px;text-transform:none;letter-spacing:0;color:var(--ink);width:220px;max-width:100%;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.nx-input:focus{outline:2px solid var(--nx-g3);border-color:var(--nx-g3)}
+#fInfo{font-size:13px;padding-bottom:8px}
+button.primary:disabled{opacity:.4}
 .nx-assin{margin-top:24px;text-align:center;font-size:10px;letter-spacing:.03em;color:var(--muted);opacity:.8}
 </style>
 </head>
@@ -93,13 +105,18 @@ td.seq{font-weight:600;color:var(--nx-g1)}td.none{color:var(--bad)}
   </div>
   <div class="drop" id="dropProg" tabindex="0">
     <div class="step">PASSO 2 <span class="opt">OPCIONAL COM GRADE</span></div><h2>Programação</h2>
-    <p>.xlsx do dia — traz peso (PEDIDO) e data/hora de carregamento</p>
+    <p>.xlsx do dia — traz peso (PEDIDO), data/hora de carregamento e veículo (define os paletes)</p>
     <span class="pick">Escolher arquivo ou arrastar</span><ul id="listProg"></ul><input type="file" id="fileProg" accept=".xlsx,.xls,.xlsm,.csv" multiple>
   </div>
   <div class="drop" id="dropExp" tabindex="0">
     <div class="step">PASSO 3</div><h2>Romaneio</h2>
     <p>Relatório com um ou vários romaneios (.xls) — cada romaneio sai num arquivo próprio</p>
     <span class="pick">Escolher arquivo ou arrastar</span><ul id="listExp"></ul><input type="file" id="fileExp" accept=".xls,.xlsx,.html,.htm,.csv" multiple>
+  </div>
+  <div class="drop" id="dropCtl" tabindex="0">
+    <div class="step">PASSO 4 <span class="opt">OPCIONAL</span></div><h2>Controle de separação</h2>
+    <p>CSV do controle de separação — mostra o status por loja e confere os volumes do romaneio</p>
+    <span class="pick">Escolher arquivo ou arrastar</span><ul id="listCtl"></ul><input type="file" id="fileCtl" accept=".csv,.xlsx,.xls" multiple>
   </div>
 </div>
 
@@ -111,15 +128,57 @@ td.seq{font-weight:600;color:var(--nx-g1)}td.none{color:var(--bad)}
 <div id="msgs"></div>
 
 <section id="result" class="hidden">
+  <div class="card nx-filtro" id="filtro">
+    <h3>Filtrar</h3>
+    <div class="nx-filtro-row">
+      <label>Romaneio <input id="fRom" class="nx-input" list="dlRom" placeholder="Número do romaneio" autocomplete="off" inputmode="numeric"></label>
+      <label>Rota <input id="fRota" class="nx-input" list="dlRota" placeholder="Ex.: SPTQ355" autocomplete="off"></label>
+      <button class="ghost" id="fLimpar" type="button" hidden>Limpar filtro</button>
+      <span class="lead" id="fInfo"></span>
+    </div>
+    <datalist id="dlRom"></datalist><datalist id="dlRota"></datalist>
+  </div>
   <div class="card">
     <div class="stats" id="stats"></div>
     <div class="bar" style="margin:12px 0 0">
       <button class="primary" id="btnDown">Baixar todos os romaneios (.xlsx)</button>
+      <button class="ghost" id="btnPdf">Baixar PDF</button>
       <button class="ghost" id="btnCopy">Copiar tabela</button>
             <span id="dlNote" style="color:var(--muted);font-size:13px"></span>
     </div>
     <div style="margin-top:12px;color:var(--muted);font-size:13px">Um arquivo por romaneio — clique para baixar só um:</div>
     <div id="dlList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
+    <div id="dlListPdf" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
+  </div>
+  <div class="card hidden" id="ctlCard">
+    <h3>Controle de separação</h3>
+    <p class="lead" id="ctlInfo" style="margin:0 0 12px"></p>
+    <div class="scroll"><table id="ctlTab"></table></div>
+  </div>
+  <div class="card" id="saida-tp">
+    <h3>Saída TP · sistema de bipagem</h3>
+    <p class="lead" style="margin:0 0 12px">Um arquivo por rota, no formato do Modelo Universal: NOTA FISCAL (prefixo + OC + número da loja), CNPJ, NOME FANTASIA, CODIGO PRODUTO, PRODUTO, QTE e LOTE. Com o relatório de separação, a QTE sai pela quantidade separada. Segue o filtro de romaneio e rota.</p>
+    <div class="nx-filtro nx-filtro-row" style="margin-bottom:12px">
+      <label>CNPJ <input id="tpCnpj" class="nx-input" value="56688190000136" inputmode="numeric" autocomplete="off"></label>
+      <label>Prefixo da NF <input id="tpPrefixo" class="nx-input" value="1" inputmode="numeric" autocomplete="off" style="width:110px"></label>
+      <label>Relatório de separação (opcional) <button class="ghost" type="button" id="tpSepBtn" style="text-transform:none;letter-spacing:0;font-weight:400">Escolher arquivo</button><input id="tpSepFile" type="file" accept=".xlsx,.xls,.csv"></label>
+    </div>
+    <p class="lead" id="tpSepInfo" style="margin:0 0 12px;font-size:13px"></p>
+    <div class="bar">
+      <button class="primary" id="btnTp" type="button">Baixar as saídas TP (.xlsx)</button>
+      <span id="tpNote" style="color:var(--muted);font-size:13px"></span>
+    </div>
+    <div style="margin-top:12px;color:var(--muted);font-size:13px">Um arquivo por rota — clique para baixar só um:</div>
+    <div id="tpList" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px"></div>
+  </div>
+  <div class="card" id="paletes">
+    <h3>Paletização e mapa de carregamento</h3>
+    <div class="nx-filtro nx-filtro-row">
+      <label>Romaneio <select id="palSel" class="nx-input"></select></label>
+      <label>Paletes que cabem no caminhão <input id="palN" class="nx-input" type="number" min="1" max="60" step="1" placeholder="Ex.: 12" style="width:170px"></label>
+      <label>Paletes lado a lado <select id="palLado" class="nx-input" style="width:120px"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option></select></label>
+    </div>
+    <div id="palConteudo"></div>
   </div>
   <div class="card"><h3>Sequência por loja</h3><table id="tblSum"></table></div>
   <div class="card"><h3>Romaneios consolidados <span id="prevNote" style="color:var(--muted);font-weight:400;font-size:13px"></span></h3><div class="scroll"><table id="tblPrev"></table></div></div>
@@ -246,7 +305,7 @@ function parseProg(rows, rawRows) {
   const iLoja = c('LOJA'), iRota = c('ROTA'), iSub = c('SUB-ROTA'), iSeq = c('SEQ'),
         iH = c('H. ENTREGA'), iPeso = c('PEDIDO'),
         iHC = hd.cols.findIndex(h => h.startsWith('HOR') && h.includes('CARREG')),
-        iDC = hd.cols.findIndex(h => h.startsWith('DATA') && h.includes('CARREG'));
+        iDC = hd.cols.findIndex(h => h.startsWith('DATA') && h.includes('CARREG')), iVe = c('VEICULO');
   const out = []; let prevKey = null, counter = 0;
   for (let r = hd.idx + 1; r < rows.length; r++) {
     const row = rows[r] || [], rawRow = rawRows[r] || [];
@@ -259,7 +318,7 @@ function parseProg(rows, rawRows) {
     out.push({
       loja, rota, subrota: sub, seq: Number.isFinite(raw) && raw > 0 ? raw : counter,
       hEntrega: iH >= 0 ? fmtHora(rawRow[iH], row[iH]) : '', peso: iPeso >= 0 ? toNum(rawRow[iPeso]) : 0,
-      dataCarreg: iDC >= 0 ? fmtData(rawRow[iDC], row[iDC]) : '', horaCarreg: iHC >= 0 ? fmtHora(rawRow[iHC], row[iHC]) : ''
+      dataCarreg: iDC >= 0 ? fmtData(rawRow[iDC], row[iDC]) : '', horaCarreg: iHC >= 0 ? fmtHora(rawRow[iHC], row[iHC]) : '', veiculo: iVe >= 0 ? norm(row[iVe]) : ''
     });
   }
   return out;
@@ -332,6 +391,13 @@ function consolidate({ grade, prog, exps, romDate }, { sort = true } = {}) {
     const rom = iRomBase >= 0 ? String(row[iRomBase] ?? '').trim() : '';
     linhas.push({ loja, rota, rom, rk: rom + '|' + rota, row, ord: ord++ });
   }
+  // saída TP: cada loja diferente dentro da mesma OC ganha um número no fim (1, 2, 3...), na ordem do relatório
+  const iOC = base.findIndex(h => norm(h) === 'OC'), ocSufixo = new Map(), ocCont = new Map();
+  if (iOC >= 0) for (const x of linhas) {
+    const oc = String(x.row[iOC] ?? '').trim(), k = oc + '|' + x.loja;
+    if (!oc || ocSufixo.has(k)) continue;
+    const n = (ocCont.get(oc) || 0) + 1; ocCont.set(oc, n); ocSufixo.set(k, n);
+  }
   // a sequência é calculada por romaneio + rota
   const grupos = new Map();
   for (const x of linhas) { if (!grupos.has(x.rk)) grupos.set(x.rk, { rom: x.rom, rota: x.rota, lojas: new Set() }); grupos.get(x.rk).lojas.add(x.loja); }
@@ -387,6 +453,7 @@ function consolidate({ grade, prog, exps, romDate }, { sort = true } = {}) {
   for (const x of rows) { if (!porRom.has(x.rom)) porRom.set(x.rom, []); porRom.get(x.rom).push(x); }
   const romaneios = [...porRom].map(([num, lista]) => ({
     num, rotas: [...new Set(lista.map(x => x.rota).filter(Boolean))],
+    veiculo: (() => { const m = new Map(); lista.forEach(x => { const v = x.p && x.p.veiculo; if (v) m.set(v, (m.get(v) || 0) + 1); }); return [...m].sort((a, b) => b[1] - a[1])[0]?.[0] || ''; })(),
     rows: lista.map(x => x.row), summary: resumoDe(lista), horaCarreg: carregDe(lista)
   }));
 
@@ -395,13 +462,69 @@ function consolidate({ grade, prog, exps, romDate }, { sort = true } = {}) {
   for (const p of prog || []) if (p.dataCarreg) cont.set(p.dataCarreg, (cont.get(p.dataCarreg) || 0) + 1);
   const dataProg = [...cont].sort((a, b) => b[1] - a[1])[0]?.[0] || romDate || '';
 
-  return { header, rows: rows.map(x => x.row), missing, summary: resumoDe(rows), assoc, useGrade, temPeso: !!(prog && prog.length),
+  return { header, ocSufixo, rows: rows.map(x => x.row), missing, summary: resumoDe(rows), assoc, useGrade, temPeso: !!(prog && prog.length),
            horaCarreg: carregDe(rows), romaneios, dataProg, romDate, diaRom };
 }
 
+
+// ---------- Paletização: divide os volumes das lojas (na ordem de entrega) entre N paletes ----------
+// P1 = primeiras entregas (fica na porta, carrega por último); PN = últimas entregas (vai na cabine, carrega primeiro).
+function paletizar(lojas, N) {
+  const tot = lojas.reduce((a, l) => a + l.vol, 0);
+  N = Math.max(1, Math.min(N | 0 || 1, Math.max(1, tot)));
+  const alvo = k => Math.round(tot * k / N);
+  const pal = Array.from({ length: N }, (_, i) => ({ k: i + 1, itens: [] }));
+  let ini = 0;
+  for (const l of lojas) {
+    const fim = ini + l.vol;
+    for (let k = 1; k <= N; k++) {
+      const a = Math.max(ini, alvo(k - 1)), b = Math.min(fim, alvo(k));
+      if (b > a) pal[k - 1].itens.push({ ...l, vol: b - a });
+    }
+    ini = fim;
+  }
+  // evita pedaços pequenos: parte de loja com menos de 15% do palete vai para o palete vizinho da mesma loja
+  const cap = tot / N, min = Math.max(1, Math.floor(cap * 0.15));
+  for (let k = 0; k < N; k++) {
+    for (const it of [...pal[k].itens]) {
+      if (it.vol >= min || it.vol === it.total) continue;
+      const viz = [pal[k - 1], pal[k + 1]].filter(Boolean).map(p => p.itens.find(x => x.key === it.key)).filter(Boolean);
+      if (!viz.length) continue;
+      const dest = viz.sort((x, y) => y.vol - x.vol)[0];
+      dest.vol += it.vol; pal[k].itens.splice(pal[k].itens.indexOf(it), 1);
+    }
+  }
+  pal.forEach(p => { p.vol = p.itens.reduce((a, i) => a + i.vol, 0); p.carregar = N - p.k + 1; });
+  return { tot, N, cap, pal };
+}
+
+// ---------- Controle de separação (CSV com ; : Cliente, Loja, Rota/Sub-Rota, Seq, Status, Setor, Carregamento, Horário, OC, Separador, Total...) ----------
+function lerCsv(txt) {
+  txt = txt.replace(/^\uFEFF/, '');
+  const sep = (txt.split('\n')[0].match(/;/g) || []).length >= (txt.split('\n')[0].match(/,/g) || []).length ? ';' : ',';
+  const rows = []; let row = [], cur = '', q = false;
+  for (let i = 0; i < txt.length; i++) {
+    const ch = txt[i];
+    if (q) { if (ch === '"') { if (txt[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === sep) { row.push(cur); cur = ''; }
+    else if (ch === '\n') { row.push(cur.replace(/\r$/, '')); rows.push(row); row = []; cur = ''; }
+    else cur += ch;
+  }
+  if (cur || row.length) { row.push(cur.replace(/\r$/, '')); rows.push(row); }
+  return rows.filter(r => r.some(v => v.trim() !== ''));
+}
+const qtdBR = v => { const s = String(v ?? '').trim(); if (/^\d{1,3}(\.\d{3})+$/.test(s)) return +s.replace(/\./g, ''); return toNum(s); };
+function parseControleSep(rows) {
+  const h = (rows[0] || []).map(norm), c = n => h.indexOf(n);
+  const iL = c('LOJA'), iR = c('ROTA/SUB-ROTA'), iS = c('STATUS'), iSet = c('SETOR'), iO = c('OC'), iT = c('TOTAL'), iSep = c('SEPARADOR'), iCar = c('CARREGAMENTO');
+  if (iL < 0 || iS < 0 || iSet < 0 || iT < 0) throw new Error('O arquivo não parece ser o controle de separação (faltam as colunas Loja, Status, Setor ou Total).');
+  return rows.slice(1).map(r => ({ loja: norm(r[iL]), rota: iR >= 0 ? norm(r[iR]) : '', oc: iO >= 0 ? String(r[iO] ?? '').trim() : '', status: norm(r[iS]), setor: norm(r[iSet]),
+    zona: /CONGEL/.test(norm(r[iSet])) ? 'C' : /RESFR/.test(norm(r[iSet])) ? 'R' : 'S', total: qtdBR(r[iT]), separador: iSep >= 0 ? String(r[iSep] ?? '').trim() : '', carreg: iCar >= 0 ? String(r[iCar] ?? '').trim() : '' })).filter(x => x.loja);
+}
 </script>
 <script>
-const state = { grade: [], prog: [], exp: [], result: null };
+const state = { grade: [], prog: [], exp: [], ctlFiles: [], ctl: null, result: null };
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtN = (n, d = 0) => Number(n || 0).toLocaleString('pt-BR', { maximumFractionDigits: d });
@@ -447,11 +570,12 @@ function setupDrop(dropId, inputId, key, listId) {
 setupDrop('dropGrade', 'fileGrade', 'grade', 'listGrade');
 setupDrop('dropProg', 'fileProg', 'prog', 'listProg');
 setupDrop('dropExp', 'fileExp', 'exp', 'listExp');
+setupDrop('dropCtl', 'fileCtl', 'ctlFiles', 'listCtl');
 
 $('btnReset').addEventListener('click', () => {
-  state.grade = []; state.prog = []; state.exp = []; state.result = null;
+  state.grade = []; state.prog = []; state.exp = []; state.ctlFiles = []; state.ctl = null; state.result = null;
   renders.forEach(f => f());
-  $('msgs').innerHTML = ''; $('dlNote').textContent = ''; $('dlList').innerHTML = '';
+  $('msgs').innerHTML = ''; $('dlNote').textContent = ''; $('tpNote').textContent = ''; $('dlList').innerHTML = ''; $('dlListPdf').innerHTML = ''; state.sep = null; $('tpSepInfo').textContent = ''; $('fRom').value = ''; $('fRota').value = ''; state.view = null; state.pal = {};
   $('stats').innerHTML = ''; $('tblSum').innerHTML = ''; $('tblPrev').innerHTML = ''; $('prevNote').textContent = '';
   $('result').classList.add('hidden');
   $('chkSort').checked = true;
@@ -468,25 +592,22 @@ $('btnRun').addEventListener('click', async () => {
     for (const f of state.prog) { const b = await readBook(f, ['LOJA']); prog = prog.concat(parseProg(b.fmt, b.raw)); }
     const exps = []; let romDate = '';
     for (const f of state.exp) { const b = await readBook(f, ['LOJA']); exps.push(parseRomaneio(b.raw)); romDate = romDate || romaneioDate(b.buf); }
+    let ctl = null;
+    for (const f of state.ctlFiles) {
+      const rows = /\.csv$/i.test(f.name) ? lerCsv(new TextDecoder('utf-8').decode(await f.arrayBuffer())) : (await readBook(f, ['LOJA', 'SETOR'])).fmt;
+      ctl = (ctl || []).concat(parseControleSep(rows));
+    }
     const res = consolidate({ grade, prog, exps, romDate }, { sort: $('chkSort').checked });
-    state.result = res;
+    state.result = res; state.ctl = ctl;
     showResult(res);
   } catch (e) { msg('⚠️ ' + esc(e.message || e), 'err'); }
   $('btnRun').textContent = 'Consolidar'; $('btnRun').disabled = false;
 });
 
 function showResult(res) {
-  const iSeq = res.header.indexOf('SEQ ENTREGA');
-  const ok = res.rows.filter(r => r[iSeq] !== '' && r[iSeq] != null).length;
-  const vol = res.summary.reduce((a, s) => a + s.volumes, 0), peso = res.summary.reduce((a, s) => a + s.peso, 0);
-  $('stats').innerHTML = `<div><b>${esc(res.dataProg || '—')}</b><span>data da programação</span></div>
-    <div><b>${res.romaneios.length}</b><span>romaneios (arquivos)</span></div>
-    <div><b>${res.rows.length}</b><span>itens</span></div>
-    <div><b>${new Set(res.summary.map(s => s.loja)).size}</b><span>lojas</span></div>
-    <div><b>${res.rows.length - ok}</b><span>itens sem sequência</span></div>
-    <div><b>${fmtN(vol)}</b><span>volumes</span></div>
-    <div><b>${res.temPeso ? fmtN(peso, 3) : '—'}</b><span>peso (kg)</span></div>`;
-  listaDownloads(res);
+  $('fRom').value = ''; $('fRota').value = '';
+  $('dlRom').innerHTML = res.romaneios.map(R => `<option value="${esc(R.num)}">`).join('');
+  $('dlRota').innerHTML = [...new Set(res.romaneios.flatMap(R => R.rotas))].sort().map(r => `<option value="${esc(r)}">`).join('');
   for (const a of res.assoc || []) {
     const r = a.rom ? `Romaneio <b>${esc(a.rom)}</b>, rota <b>${esc(a.rota)}</b>` : `Rota <b>${esc(a.rota)}</b>`;
     if (!a.subGrade) msg(`${r}: rota não encontrada na Grade.`, 'warn');
@@ -495,17 +616,71 @@ function showResult(res) {
   if (res.missing.size) msg('Lojas sem sequência: <b>' + [...res.missing].map(([l, n]) => `${esc(l)} (${n} itens)`).join(', ') + '</b>.', 'warn');
   else msg('✓ Todas as lojas dos romaneios receberam a sequência de entrega.', 'ok');
   if (!res.temPeso) msg('Sem Programação: o peso fica em branco e o horário de carregamento vem da Grade.', 'warn');
+  if (state.ctl) {
+    const A = ctlResumo({ roms: res.romaneios }), pend = A.filter(a => a.pend), dif = A.filter(a => a.dif.length), sem = A.filter(a => !a.L.length);
+    if (pend.length) msg(`Controle de separação: <b>${pend.length}</b> ${pend.length === 1 ? 'loja ainda pendente ou sem conferência' : 'lojas ainda pendentes ou sem conferência'} (${pend.slice(0, 8).map(a => esc(a.s.loja)).join(', ')}${pend.length > 8 ? '…' : ''}).`, 'warn');
+    if (dif.length) msg(`Controle de separação: <b>${dif.length}</b> ${dif.length === 1 ? 'loja com volume' : 'lojas com volume'} diferente do romaneio. Veja o quadro Controle de separação.`, 'warn');
+    if (sem.length === A.length) msg('Controle de separação: nenhuma loja dos romaneios foi encontrada no arquivo de controle (confira se é do mesmo dia).', 'warn');
+    else if (!pend.length && !dif.length) msg('✓ Controle de separação: todas as lojas encontradas estão conferidas e com os volumes do romaneio.', 'ok');
+  }
+  render(res);
+  $('result').classList.remove('hidden');
+}
 
-  $('tblSum').innerHTML = '<tr><th>Romaneio</th><th>Rota</th><th>SEQ</th>' + (res.useGrade ? '<th>Horário (Grade)</th>' : '') + '<th>Loja</th>' + (res.useGrade ? '<th>Shopping</th><th>Endereço</th>' : '') + '<th>Itens</th><th>Volumes</th><th>Peso (kg)</th></tr>' + res.summary.map(s =>
+// ---------- filtro por romaneio e rota ----------
+const termo = id => $(id).value.trim().toUpperCase();
+function filtro(res) {
+  const fr = termo('fRom'), ft = termo('fRota');
+  const okRom = v => !fr || String(v ?? '').toUpperCase().includes(fr);
+  const okRota = v => !ft || String(v ?? '').toUpperCase().includes(ft);
+  const iRom = res.header.findIndex(h => norm(h) === 'ROMANEIO');
+  let iRota = res.header.findIndex(h => norm(h) === 'OBS.');
+  if (iRota < 0) iRota = res.header.findIndex(h => norm(h) === 'OBS' || norm(h) === 'ROTA');
+  // romaneio entra se o número bate e alguma rota dele bate; dentro dele, só as rotas que batem
+  const roms = res.romaneios.filter(R => okRom(R.num) && (!ft || R.rotas.some(okRota))).map(R => !ft ? R : {
+    ...R, rotas: R.rotas.filter(okRota),
+    rows: R.rows.filter(r => iRota < 0 || okRota(r[iRota])),
+    summary: R.summary.filter(s => okRota(s.rota))
+  });
+  const nums = new Set(roms.map(R => R.num));
+  return {
+    ativo: !!(fr || ft), roms,
+    rows: res.rows.filter(r => (iRom < 0 || nums.has(String(r[iRom] ?? '').trim())) && (iRota < 0 || okRota(r[iRota]))),
+    summary: res.summary.filter(s => nums.has(s.rom) && okRota(s.rota))
+  };
+}
+
+function render(res) {
+  const F = filtro(res); state.view = F;
+  const iSeq = res.header.indexOf('SEQ ENTREGA');
+  const ok = F.rows.filter(r => r[iSeq] !== '' && r[iSeq] != null).length;
+  const vol = F.summary.reduce((a, s) => a + s.volumes, 0), peso = F.summary.reduce((a, s) => a + s.peso, 0);
+  $('fInfo').textContent = F.ativo ? `Mostrando ${F.roms.length} de ${res.romaneios.length} romaneios` : `${res.romaneios.length} ${res.romaneios.length === 1 ? 'romaneio' : 'romaneios'} no relatório`;
+  $('fLimpar').hidden = !F.ativo;
+  $('stats').innerHTML = `<div><b>${esc(res.dataProg || '—')}</b><span>data da programação</span></div>
+    <div><b>${F.roms.length}</b><span>romaneios (arquivos)</span></div>
+    <div><b>${F.rows.length}</b><span>itens</span></div>
+    <div><b>${new Set(F.summary.map(s => s.loja)).size}</b><span>lojas</span></div>
+    <div><b>${F.rows.length - ok}</b><span>itens sem sequência</span></div>
+    <div><b>${fmtN(vol)}</b><span>volumes</span></div>
+    <div><b>${res.temPeso ? fmtN(peso, 3) : '—'}</b><span>peso (kg)</span></div>`;
+  $('btnDown').textContent = !F.ativo ? 'Baixar todos os romaneios (.xlsx)' : F.roms.length === 1 ? 'Baixar o romaneio filtrado (.xlsx)' : `Baixar os ${F.roms.length} romaneios filtrados (.xlsx)`;
+  $('btnDown').disabled = !F.roms.length;
+  $('dlList').innerHTML = F.roms.length ? F.roms.map((R, i) => `<button class="ghost" data-i="${i}">⬇ ${esc(arquivoNome(R))}</button>`).join('') : '<span class="lead">Nenhum romaneio com esse filtro.</span>';
+  $('dlListPdf').innerHTML = F.roms.map((R, i) => `<button class="ghost" data-i="${i}">⬇ ${esc(pdfNome(R))}</button>`).join('');
+  $('btnPdf').disabled = !F.roms.length; $('btnPdf').textContent = F.roms.length === 1 ? 'Baixar PDF' : `Baixar ${F.roms.length} PDFs`;
+  $('tblSum').innerHTML = '<tr><th>Romaneio</th><th>Rota</th><th>SEQ</th>' + (res.useGrade ? '<th>Horário (Grade)</th>' : '') + '<th>Loja</th>' + (res.useGrade ? '<th>Shopping</th><th>Endereço</th>' : '') + '<th>Itens</th><th>Volumes</th><th>Peso (kg)</th></tr>' + F.summary.map(s =>
     `<tr><td>${esc(s.rom)}</td><td>${esc(s.rota)}</td><td class="seq ${s.seq == null ? 'none' : ''}">${esc(s.seq ?? '—')}</td>` + (res.useGrade ? `<td class="seq">${esc(s.horaGrade || '—')}</td>` : '') + `<td>${esc(s.loja)}</td>` +
     (res.useGrade ? `<td>${esc(s.shopping)}</td><td>${esc(s.endereco)}</td>` : '') +
     `<td>${s.itens}</td><td>${fmtN(s.volumes)}</td><td>${res.temPeso ? fmtN(s.peso, 3) : '—'}</td></tr>`).join('');
-  const prev = res.rows.slice(0, 300);
-  $('prevNote').textContent = res.rows.length > 300 ? `(primeiras 300 de ${res.rows.length} linhas)` : '';
+  const prev = F.rows.slice(0, 300);
+  $('prevNote').textContent = F.rows.length > 300 ? `(primeiras 300 de ${F.rows.length} linhas)` : '';
   $('tblPrev').innerHTML = '<tr>' + res.header.map(h => `<th>${esc(h)}</th>`).join('') + '</tr>' + prev.map(r =>
     '<tr>' + r.map((v, i) => `<td class="${i === iSeq ? 'seq' : ''}">${esc(v)}</td>`).join('') + '</tr>').join('');
-  $('result').classList.remove('hidden');
+  palRender(); tpRender(); ctlRender();
 }
+['fRom', 'fRota'].forEach(id => $(id).addEventListener('input', () => { if (state.result) { $('dlNote').textContent = ''; $('tpNote').textContent = ''; render(state.result); } }));
+$('fLimpar').addEventListener('click', () => { $('fRom').value = ''; $('fRota').value = ''; $('dlNote').textContent = ''; render(state.result); });
 
 // uma aba por romaneio, com o cabeçalho do romaneio no topo
 function abaRomaneio(res, R) {
@@ -542,6 +717,7 @@ function buildXlsx(res, R) {
   const cab = ['ROMANEIO', 'ROTA', 'SEQ'].concat(res.useGrade ? ['HORÁRIO (GRADE)'] : [], ['LOJA'], res.useGrade ? ['SHOPPING', 'ENDEREÇO'] : [], ['ITENS', 'VOLUMES', 'PESO (kg)']);
   const sum = XLSX.utils.aoa_to_sheet([cab, ...R.summary.map(s => [s.rom, s.rota, s.seq ?? ''].concat(res.useGrade ? [s.horaGrade] : [], [s.loja], res.useGrade ? [s.shopping, s.endereco] : [], [s.itens, s.volumes, res.temPeso ? s.peso : '']))]);
   XLSX.utils.book_append_sheet(wb, sum, nomeAba('Resumo por loja', usados));
+  palAbas(wb, R, usados);
   return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
 }
 
@@ -552,13 +728,9 @@ function arquivoNome(R) {
   return ['Romaneio', num, horas.map(h => h.replace(':', 'h')).join('_')].filter(Boolean).join(' ') + '.xlsx';
 }
 
-function listaDownloads(res) {
-  $('dlList').innerHTML = res.romaneios.map((R, i) =>
-    `<button class="ghost" data-i="${i}" >⬇ ${esc(arquivoNome(R))}</button>`).join('');
-}
-$('dlList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) baixar([state.result.romaneios[+b.dataset.i]]); });
+$('dlList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) baixar([state.view.roms[+b.dataset.i]]); });
 
-$('btnDown').addEventListener('click', () => baixar(state.result.romaneios));
+$('btnDown').addEventListener('click', () => baixar(state.view.roms));
 async function baixar(lista) {
   const note = $('dlNote'); note.textContent = '';
   try {
@@ -575,9 +747,415 @@ async function baixar(lista) {
 }
 
 
+// ---------- Paletização e mapa de carregamento ----------
+// Regras: não mistura temperaturas. Congelados no fundo (junto da cabine), depois resfriados e por último secos (porta traseira).
+// A porta lateral fica do lado direito, perto da cabine: as primeiras entregas de congelados ficam ali.
+state.pal = state.pal || {};
+const ZONAS = [
+  { z: 'C', nome: 'Congelados', bg: '#DCEBFB', bd: '#2E6FD8' },
+  { z: 'R', nome: 'Resfriados', bg: '#DDF4F4', bd: '#1B7F99' },
+  { z: 'S', nome: 'Secos', bg: '#FDEFD3', bd: '#B7791F' }
+];
+const zonaDe = t => { const s = norm(t); return s.startsWith('CONG') ? 'C' : s.startsWith('RESF') ? 'R' : 'S'; };
+// paletes por tipo de veículo (Base Cubagem da Programação: média do modal ÷ 2,16 m³ por palete)
+const VEIC_PALETES = { FIORINO: 1, HR: 3, VC: 6, TQ: 8, TC: 12, TR: 16, BT: 18, SR: 28, FB: 23 };
+function palCfg(num, R) {
+  if (state.pal[num]) return state.pal[num];
+  const v = R && R.veiculo, n = v && VEIC_PALETES[v] ? String(VEIC_PALETES[v]) : '';
+  return (state.pal[num] = { n, lado: 2, auto: n ? v : '' });
+}
+function palLojas(R) {
+  // volumes de cada loja por temperatura, na ordem de entrega
+  const res = state.result, h = res.header, ix = n => h.findIndex(x => norm(x) === n);
+  const iL = ix('LOJA'), iQ = ix('QTDE'), iT = ix('TEMP'), iRo = ['OBS.', 'OBS', 'ROTA'].map(ix).find(i => i >= 0);
+  const vol = new Map();
+  for (const r of R.rows) { const k = (iRo >= 0 ? norm(r[iRo]) : '') + '|' + norm(r[iL]) + '|' + zonaDe(iT >= 0 ? r[iT] : ''); vol.set(k, (vol.get(k) || 0) + toNum(r[iQ])); }
+  const ord = R.summary.slice().sort((a, b) => a.seqNum - b.seqNum || a.rota.localeCompare(b.rota));
+  const out = {};
+  for (const Z of ZONAS) out[Z.z] = ord.map(s => { const v = vol.get(s.rota + '|' + s.loja + '|' + Z.z) || 0; return { key: s.rota + '|' + s.loja, loja: s.loja, rota: s.rota, seq: s.seq == null ? '—' : String(s.seq), vol: v, total: v }; }).filter(l => l.vol > 0);
+  return out;
+}
+function palPlano(R) {
+  const cfg = palCfg(R.num, R), nPedido = parseInt(cfg.n, 10);
+  if (!(nPedido > 0)) return null;
+  const porZ = palLojas(R), zonas = ZONAS.filter(Z => porZ[Z.z].length);
+  if (!zonas.length) return null;
+  const volZ = zonas.map(Z => porZ[Z.z].reduce((a, l) => a + l.vol, 0)), tot = volZ.reduce((a, b) => a + b, 0);
+  const N = Math.max(nPedido, zonas.length), lado = Math.max(1, Math.min(3, +cfg.lado || 2));
+  // paletes por temperatura: proporcional aos volumes, pelo menos 1 para cada (maiores restos)
+  const exato = volZ.map(v => N * v / tot), n = exato.map(x => Math.max(1, Math.floor(x)));
+  while (n.reduce((a, b) => a + b, 0) > N) { const i = n.map((v, i) => [v - exato[i], i]).filter(([, i]) => n[i] > 1).sort((a, b) => b[0] - a[0])[0][1]; n[i]--; }
+  while (n.reduce((a, b) => a + b, 0) < N) { const i = exato.map((x, i) => [x - n[i], i]).sort((a, b) => b[0] - a[0])[0][1]; n[i]++; }
+  const fileiras = Math.ceil(N / lado);
+  // vagas da cabine para a porta; em cada fileira, da direita para a esquerda
+  const vagas = []; for (let f = 1; f <= fileiras; f++) for (let l = lado; l >= 1; l--) vagas.push({ fileira: f, posLado: l });
+  const pal = []; let v0 = 0;
+  zonas.forEach((Z, zi) => {
+    const P = paletizar(porZ[Z.z], n[zi]);
+    const mine = vagas.slice(v0, v0 + P.N); v0 += P.N;
+    // congelados: primeiras entregas na frente, lado direito (porta lateral); resfriados e secos: primeiras entregas mais perto da porta traseira
+    const ordem = Z.z === 'C' ? mine.slice().sort((a, b) => a.fileira - b.fileira || b.posLado - a.posLado) : mine.slice().sort((a, b) => b.fileira - a.fileira || b.posLado - a.posLado);
+    P.pal.forEach((p, i) => pal.push({ ...p, id: Z.z + p.k, zona: Z, fileira: ordem[i].fileira, posLado: ordem[i].posLado }));
+  });
+  // ordem de carregamento pela porta traseira: do fundo para a porta, da direita para a esquerda
+  const idx = p => vagas.findIndex(v => v.fileira === p.fileira && v.posLado === p.posLado);
+  pal.sort((a, b) => idx(a) - idx(b)).forEach((p, i) => { p.carregar = i + 1; });
+  return { N, pedido: nPedido, lado, fileiras, tot, pal, zonas: zonas.map((Z, i) => ({ ...Z, n: n[i], vol: volZ[i] })), porZ,
+    cor: p => [p.zona.bg, p.zona.bd], row: p => lado - p.posLado };
+}
+const palNomeLado = (i, lado) => lado === 1 ? 'centro' : lado === 2 ? (i === 1 ? 'esquerda' : 'direita') : ['esquerda', 'centro', 'direita'][i - 1];
+const palItensTxt = p => p.itens.map(i => `${i.seq} ${i.loja} (${i.vol} vol)`).join(' + ');
+const palResumo = P => P.zonas.map(Z => `${Z.nome}: ${Z.n} ${Z.n === 1 ? 'palete' : 'paletes'} (${Z.vol} vol)`).join(' · ');
+
+function palRender() {
+  const box = $('palConteudo'), F = state.view;
+  if (!F || !F.roms.length) { $('palSel').innerHTML = ''; box.innerHTML = '<p class="lead">Nenhum romaneio no filtro.</p>'; return; }
+  const sel = $('palSel'), atual = sel.value;
+  sel.innerHTML = F.roms.map(R => `<option value="${esc(R.num)}">${esc(R.num)} — ${esc(R.rotas.join(', '))}</option>`).join('');
+  sel.value = F.roms.some(R => R.num === atual) ? atual : F.roms[0].num;
+  const R = F.roms.find(x => x.num === sel.value), cfg = palCfg(R.num, R);
+  if (document.activeElement !== $('palN')) $('palN').value = cfg.n;
+  $('palLado').value = String(cfg.lado);
+  const P = palPlano(R);
+  if (!P) { box.innerHTML = '<p class="lead">Informe quantos paletes cabem no caminhão deste romaneio para montar a divisão e o mapa.</p>'; return; }
+  const auto = cfg.auto ? `<p class="lead" style="margin:8px 0 0;font-size:13px">Quantidade preenchida pelo veículo <b>${esc(cfg.auto)}</b> da Programação (${VEIC_PALETES[cfg.auto]} paletes). Pode alterar no campo acima.</p>` : '';
+  const aviso = P.N > P.pedido ? `<div class="msg warn">Como não dá para misturar temperaturas, este romaneio precisa de pelo menos <b>${P.N}</b> paletes (um por temperatura). Usei ${P.N}.</div>` : '';
+  const tab = '<table><tr><th>Carregar</th><th>Palete</th><th>Temperatura</th><th>Posição no baú</th><th>Clientes no palete (seq. de entrega)</th><th>Volumes</th></tr>' +
+    P.pal.map(p => `<tr><td class="seq">${p.carregar}º</td><td class="seq">${p.id}</td><td>${p.zona.nome}</td><td>Fileira ${p.fileira} de ${P.fileiras}, ${palNomeLado(p.posLado, P.lado)}</td><td style="white-space:normal">${esc(palItensTxt(p))}</td><td>${p.vol}</td></tr>`).join('') + '</table>';
+  const lojas = new Map();
+  for (const Z of ZONAS) for (const l of P.porZ[Z.z]) { if (!lojas.has(l.key)) lojas.set(l.key, { ...l, por: {} }); lojas.get(l.key).por[Z.z] = P.pal.filter(p => p.zona.z === Z.z && p.itens.some(i => i.key === l.key)).map(p => p.id + ' (' + p.itens.find(i => i.key === l.key).vol + ')').join(', '); }
+  const ordL = [...lojas.values()].sort((a, b) => (state.result.summary.find(s => s.rota + '|' + s.loja === a.key)?.seqNum ?? 0) - (state.result.summary.find(s => s.rota + '|' + s.loja === b.key)?.seqNum ?? 0));
+  const porLoja = '<table><tr><th>SEQ</th><th>Loja</th><th>Congelados</th><th>Resfriados</th><th>Secos</th></tr>' +
+    ordL.map(l => `<tr><td class="seq">${esc(l.seq)}</td><td>${esc(l.loja)}</td><td>${l.por.C || '—'}</td><td>${l.por.R || '—'}</td><td>${l.por.S || '—'}</td></tr>`).join('') + '</table>';
+  box.innerHTML = `${auto}${aviso}<p class="lead"><b>${P.tot}</b> volumes em <b>${P.N}</b> paletes, sem misturar temperaturas — ${palResumo(P)}. ${P.fileiras} fileiras com ${P.lado} lado a lado. Congelados no fundo (cabine), depois resfriados e secos até a porta traseira; as primeiras entregas de congelados ficam junto da porta lateral direita.</p>
+    <div class="pal-map">${palSvg(P)}</div>
+    <h4>Ordem de carregamento (pela porta traseira)</h4><div class="scroll">${tab}</div>
+    <h4>Clientes por palete</h4><div class="scroll">${porLoja}</div>`;
+}
+
+function palSvg(P) {
+  const cw = 150, ch = 96, gap = 8, cab = 90, pad = 16, top = 40;
+  const bodyH = P.lado * (ch + gap) - gap, W = pad * 2 + cab + P.fileiras * (cw + gap) + 34, H = top + bodyH + 46;
+  const x0 = pad + cab, y0 = top, px = x0 + P.fileiras * (cw + gap);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Mapa de carregamento do baú, visto de cima, da cabine até a porta traseira" style="min-width:${Math.min(W, 900)}px;font-family:Inter,system-ui,sans-serif">`;
+  s += `<rect x="${pad}" y="${y0 + 10}" width="${cab - 10}" height="${bodyH - 20}" rx="14" fill="#0B3B22"/><text x="${pad + (cab - 10) / 2}" y="${y0 + bodyH / 2 + 4}" text-anchor="middle" fill="#fff" font-size="12" font-weight="600">CABINE</text>`;
+  s += `<rect x="${x0 - 4}" y="${y0 - 4}" width="${P.fileiras * (cw + gap) + 4}" height="${bodyH + 8}" rx="6" fill="#F4F7F5" stroke="#9AAFA2" stroke-width="2"/>`;
+  // porta lateral: lado direito (em cima no desenho), junto da cabine
+  s += `<rect x="${x0 + 4}" y="${y0 - 9}" width="${cw - 8}" height="7" rx="2" fill="#2E8B4A"/><text x="${x0 + cw / 2}" y="${y0 - 14}" text-anchor="middle" font-size="11" font-weight="600" fill="#0B3B22">PORTA LATERAL (lado direito)</text>`;
+  s += `<rect x="${px}" y="${y0 - 4}" width="10" height="${bodyH + 8}" fill="#2E8B4A"/><text x="${px + 22}" y="${y0 + bodyH / 2}" font-size="11" fill="#0B3B22" font-weight="600" transform="rotate(90 ${px + 22} ${y0 + bodyH / 2})" text-anchor="middle">PORTA TRASEIRA</text>`;
+  s += `<text x="${x0}" y="${H - 22}" font-size="11" fill="#5B6B61">Lado esquerdo · visto de cima, cabine à esquerda · carregar na ordem 1º, 2º, 3º… pela porta traseira</text>`;
+  let lx = x0; ZONAS.filter(Z => P.zonas.some(z => z.z === Z.z)).forEach(Z => { s += `<rect x="${lx}" y="${H - 14}" width="12" height="10" rx="2" fill="${Z.bg}" stroke="${Z.bd}"/><text x="${lx + 16}" y="${H - 5}" font-size="11" fill="#16241B">${Z.nome}</text>`; lx += 110; });
+  for (const p of P.pal) {
+    const x = x0 + (p.fileira - 1) * (cw + gap), y = y0 + P.row(p) * (ch + gap);
+    const [bg, bd] = P.cor(p);
+    s += `<g><rect x="${x}" y="${y}" width="${cw}" height="${ch}" rx="6" fill="${bg}" stroke="${bd}" stroke-width="2"/>`;
+    s += `<text x="${x + 8}" y="${y + 18}" font-size="14" font-weight="700" fill="#16241B">${p.id}</text><text x="${x + cw - 8}" y="${y + 18}" font-size="11" fill="${bd}" text-anchor="end" font-weight="600">${p.carregar}º carregar</text>`;
+    const mx = p.itens.length > 3 ? 2 : 3;
+    p.itens.slice(0, mx).forEach((it, i) => { const t = `${it.seq} ${it.loja}`.slice(0, 20); s += `<text x="${x + 8}" y="${y + 36 + i * 14}" font-size="10.5" fill="#16241B">${esc(t)} · ${it.vol}</text>`; });
+    if (p.itens.length > mx) s += `<text x="${x + 8}" y="${y + 36 + mx * 14}" font-size="10" fill="#5B6B61">+${p.itens.length - mx} lojas (ver tabela)</text>`;
+    s += `<text x="${x + 8}" y="${y + ch - 8}" font-size="10" fill="${bd}">${p.zona.nome}</text><text x="${x + cw - 8}" y="${y + ch - 8}" font-size="10" fill="#5B6B61" text-anchor="end">${p.vol} vol</text></g>`;
+  }
+  return s + '</svg>';
+}
+
+// abas extras no arquivo do romaneio
+function palAbas(wb, R, usados) {
+  const P = palPlano(R); if (!P) return;
+  const lista = XLSX.utils.aoa_to_sheet([
+    ['ROMANEIO:', R.num], ['PALETES:', P.N], ['LADO A LADO:', P.lado], ['VOLUMES:', P.tot], ['POR TEMPERATURA:', palResumo(P)], [],
+    ['ORDEM DE CARREGAMENTO', 'PALETE', 'TEMPERATURA', 'FILEIRA (1 = CABINE)', 'LADO', 'CLIENTES NO PALETE (SEQ. DE ENTREGA)', 'VOLUMES'],
+    ...P.pal.map(p => [p.carregar, p.id, p.zona.nome, p.fileira, palNomeLado(p.posLado, P.lado), palItensTxt(p), p.vol])
+  ]);
+  lista['!cols'] = [{ wch: 24 }, { wch: 9 }, { wch: 13 }, { wch: 20 }, { wch: 10 }, { wch: 70 }, { wch: 10 }];
+  XLSX.utils.book_append_sheet(wb, lista, nomeAba('Paletes', usados));
+  // mapa: colunas = fileiras da cabine até a porta; linhas = lados, com o direito (porta lateral) em cima
+  const grid = [['MAPA DE CARREGAMENTO — ROMANEIO ' + R.num + ' (visto de cima)'], ['', 'PORTA LATERAL ↓'], ['CABINE', ...Array.from({ length: P.fileiras }, (_, i) => 'Fileira ' + (i + 1)), 'PORTA TRASEIRA']];
+  for (let l = P.lado; l >= 1; l--) {
+    grid.push([palNomeLado(l, P.lado).toUpperCase(), ...Array.from({ length: P.fileiras }, (_, f) => {
+      const p = P.pal.find(x => x.fileira === f + 1 && x.posLado === l);
+      return p ? `${p.id} · ${p.zona.nome} · ${p.carregar}º carregar\n${p.itens.map(i => `${i.seq} ${i.loja} (${i.vol})`).join('\n')}` : '';
+    }), '']);
+  }
+  const mapa = XLSX.utils.aoa_to_sheet(grid);
+  mapa['!cols'] = [{ wch: 12 }, ...Array.from({ length: P.fileiras }, () => ({ wch: 30 })), { wch: 16 }];
+  mapa['!rows'] = [{}, {}, {}, ...Array.from({ length: P.lado }, () => ({ hpt: 95 }))];
+  XLSX.utils.book_append_sheet(wb, mapa, nomeAba('Mapa de carregamento', usados));
+}
+
+$('palSel').addEventListener('change', palRender);
+$('palN').addEventListener('input', () => { const c = palCfg($('palSel').value); c.n = $('palN').value; c.auto = ''; palRender(); });
+$('palLado').addEventListener('change', () => { palCfg($('palSel').value).lado = +$('palLado').value; palRender(); });
+
+
+// ---------- Controle de separação: status e conferência de volumes ----------
+const ZN = { C: 'Cong.', R: 'Resf.', S: 'Secos' };
+function ctlLinhas(R, s) {
+  const ctl = state.ctl; if (!ctl) return [];
+  const res = state.result, iO = res.header.findIndex(x => norm(x) === 'OC'), iL = res.header.findIndex(x => norm(x) === 'LOJA');
+  const ocs = new Set(R.rows.filter(r => norm(r[iL]) === s.loja).map(r => String(r[iO] ?? '').trim()).filter(Boolean));
+  return ctl.filter(x => x.loja === s.loja && (ocs.has(x.oc) || x.rota.split('/').map(t => t.trim()).includes(s.rota)));
+}
+function ctlResumo(F) {
+  const out = [];
+  for (const R of F.roms) {
+    const porZ = palLojas(R);
+    for (const s of R.summary) {
+      const L = ctlLinhas(R, s), key = s.rota + '|' + s.loja;
+      const rom = {}, sep = {}; for (const z of 'CRS') { rom[z] = (porZ[z].find(l => l.key === key) || {}).vol || 0; sep[z] = 0; }
+      const st = {}; L.forEach(x => { st[x.status] = (st[x.status] || 0) + 1; if (x.status !== 'CANCELADO') sep[x.zona] += x.total; });
+      const dif = L.length ? 'CRS'.split('').filter(z => rom[z] !== sep[z]) : [];
+      out.push({ R, s, L, rom, sep, st, dif, pend: !!(st.PENDENTE || st.SEPARADO), ocs: [...new Set(L.map(x => x.oc))] });
+    }
+  }
+  return out;
+}
+function ctlRender() {
+  const card = $('ctlCard');
+  if (!state.ctl || !state.view) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  const A = ctlResumo(state.view), sem = A.filter(a => !a.L.length), pend = A.filter(a => a.pend), dif = A.filter(a => a.dif.length);
+  const badge = (t, n, cor) => n ? `<span class="ctl-b" style="color:${cor};border-color:${cor}">${t} ${n}</span>` : '';
+  $('ctlInfo').innerHTML = `<b>${A.length}</b> lojas nos romaneios do filtro · <b style="color:${pend.length ? '#B7791F' : 'inherit'}">${pend.length}</b> com separação pendente ou sem conferência · <b style="color:${dif.length ? '#C8382D' : 'inherit'}">${dif.length}</b> com volume diferente do romaneio · <b>${sem.length}</b> sem registro no controle`;
+  const zz = o => 'CRS'.split('').map(z => `${ZN[z]} ${o[z]}`).join(' · ');
+  $('ctlTab').innerHTML = '<tr><th>Romaneio</th><th>SEQ</th><th>Loja</th><th>Rota</th><th>OC</th><th>Status no controle</th><th>Romaneio (vol)</th><th>Separado (vol)</th><th>Diferença</th></tr>' +
+    A.map(a => `<tr${a.dif.length ? ' class="ctl-dif"' : ''}><td>${esc(a.R.num)}</td><td class="seq">${esc(a.s.seq ?? '—')}</td><td>${esc(a.s.loja)}</td><td>${esc(a.s.rota)}</td><td>${esc(a.ocs.join(', ') || '—')}</td>` +
+      `<td>${a.L.length ? badge('OK', a.st.OK, '#1E8E4A') + badge('Separado', a.st.SEPARADO, '#2E6FD8') + badge('Pendente', a.st.PENDENTE, '#B7791F') + badge('Cancelado', a.st.CANCELADO, '#C8382D') : '<span style="color:var(--muted)">sem registro</span>'}</td>` +
+      `<td>${zz(a.rom)}</td><td>${a.L.length ? zz(a.sep) : '—'}</td><td>${!a.L.length ? '—' : a.dif.length ? a.dif.map(z => `${ZN[z]} ${a.sep[z] - a.rom[z] > 0 ? '+' : ''}${a.sep[z] - a.rom[z]}`).join(' · ') : '<span style="color:#1E8E4A">confere</span>'}</td></tr>`).join('');
+}
+
+async function salvarArquivos(files, note) {
+  note.textContent = '';
+  try {
+    for (const f of files) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([f.data], { type: f.pdf ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })); a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+      if (files.length > 1) await new Promise(r => setTimeout(r, 600));
+    }
+    note.textContent = `✓ ${files.length} arquivo(s) baixado(s).`;
+  } catch (e) { note.textContent = 'Não foi possível baixar (' + (e.message || e) + ').'; }
+}
+
+// ---------- Saída TP (sistema de bipagem): um arquivo por rota ----------
+const TP_CNPJ_PADRAO = '56688190000136';
+try { const v = localStorage.getItem('tpCnpj'); if (v) $('tpCnpj').value = v; } catch {}
+$('tpCnpj').addEventListener('input', () => { try { localStorage.setItem('tpCnpj', $('tpCnpj').value); } catch {} });
+function tpCol(res, ...nomes) { return res.header.findIndex(h => nomes.includes(norm(h))); }
+function tpRotas(res, rows) {
+  const iRota = tpCol(res, 'OBS.', 'OBS', 'ROTA'), m = new Map();
+  for (const r of rows) { const k = iRota >= 0 ? String(r[iRota] ?? '').trim() || 'SEM ROTA' : 'SEM ROTA'; if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+  return [...m].sort((a, b) => a[0].localeCompare(b[0]));
+}
+const tpNum = v => { const s = String(v ?? '').trim(); return /^\d{1,15}$/.test(s) ? Number(s) : s; };
+const tpNome = rota => 'Modelo_Universal_Romaneio_' + String(rota).replace(/[^\w.-]/g, '') + '.xlsx';
+function tpLinhas(res, rows) {
+  const iOC = tpCol(res, 'OC'), iLoja = tpCol(res, 'LOJA'), iProd = tpCol(res, 'PRODUTO'), iDesc = tpCol(res, 'DESCRICAO'), iQ = tpCol(res, 'QTDE', 'QTE');
+  const cnpj = tpNum(($('tpCnpj').value || TP_CNPJ_PADRAO).replace(/\D/g, ''));
+  const pre = ($('tpPrefixo').value || '').replace(/\D/g, '');
+  const sep = state.sep, usado = new Set();
+  const out = [];
+  for (const r of rows) {
+    const oc = String(r[iOC] ?? '').trim(), loja = String(r[iLoja] ?? '').trim(), prod = String(r[iProd] ?? '').trim();
+    const suf = res.ocSufixo.get(oc + '|' + norm(loja)) || 1;
+    let q = tpNum(r[iQ]);
+    if (sep && state.sepLojas.has(norm(loja))) {
+      // lojas que estão no relatório: quantidade separada por loja + produto: vai inteira na primeira linha; linhas repetidas e itens não separados saem
+      const k = norm(loja) + '|' + prod;
+      if (usado.has(k)) continue;
+      usado.add(k);
+      q = sep.get(k) || 0;
+      if (!q) continue;
+    }
+    out.push([tpNum(pre + oc + suf), cnpj, loja, tpNum(prod), r[iDesc] ?? '', q, null]);
+  }
+  return out;
+}
+// relatório de separação: linhas com Produto (7 dígitos), Descrição, Lote, Qtde. Solicitada, Qtde. Separada, Ordem de Carga, Status e Loja
+async function tpLerSeparacao(file) {
+  const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const m = new Map(); let itens = 0, sol = 0, sepT = 0;
+  for (const name of wb.SheetNames) {
+    const rows = XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: null, blankrows: false });
+    if (!rows.slice(0, 40).some(r => (r || []).some(v => norm(v) === 'QTDE. SEPARADA'))) continue;
+    for (const r of rows) {
+      const ip = (r || []).findIndex(v => /^\d{7}$/.test(String(v ?? '').trim()));
+      if (ip < 0 || r.length <= ip + 7) continue;
+      const loja = norm(r[ip + 7]); if (!loja) continue;
+      const k = loja + '|' + String(r[ip]).trim();
+      m.set(k, (m.get(k) || 0) + toNum(r[ip + 4])); itens++; sol += toNum(r[ip + 3]); sepT += toNum(r[ip + 4]);
+    }
+  }
+  if (!itens) throw new Error(`"${file.name}": não encontrei o relatório de separação (coluna Qtde. Separada).`);
+  return { m, itens, sol, sep: sepT };
+}
+$('tpSepBtn').addEventListener('click', () => $('tpSepFile').click());
+$('tpSepFile').addEventListener('change', async () => {
+  const f = $('tpSepFile').files[0]; $('tpSepFile').value = ''; if (!f) return;
+  try {
+    const r = await tpLerSeparacao(f); state.sep = r.m; state.sepLojas = new Set([...r.m.keys()].map(k => k.split('|')[0]));
+    $('tpSepInfo').innerHTML = `✓ <b>${esc(f.name)}</b>: ${r.itens} itens, ${fmtN(r.sep)} volumes separados de ${fmtN(r.sol)} solicitados. A saída TP usa a quantidade separada nas ${state.sepLojas.size} lojas desse relatório; as outras lojas seguem com a quantidade do romaneio. <button class="ghost" id="tpSepTirar" type="button" style="padding:3px 8px;font-size:12px">Remover</button>`;
+  } catch (e) { state.sep = null; $('tpSepInfo').textContent = '⚠️ ' + (e.message || e); }
+  tpRender();
+});
+$('tpSepInfo').addEventListener('click', e => { if (e.target.id === 'tpSepTirar') { state.sep = null; $('tpSepInfo').textContent = ''; tpRender(); } });
+$('tpPrefixo').addEventListener('input', () => { try { localStorage.setItem('tpPrefixo', $('tpPrefixo').value); } catch {} });
+try { const v = localStorage.getItem('tpPrefixo'); if (v !== null) $('tpPrefixo').value = v; } catch {}
+function tpXlsx(res, rows) {
+  const ws = XLSX.utils.aoa_to_sheet([['NOTA FISCAL', 'CNPJ', 'NOME FANTASIA', 'CODIGO PRODUTO', 'PRODUTO', 'QTE', 'LOTE'], ...tpLinhas(res, rows)]);
+  ws['!cols'] = [{ wch: 13 }, { wch: 16 }, { wch: 16 }, { wch: 16 }, { wch: 48 }, { wch: 6 }, { wch: 10 }];
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Modelo');
+  return XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+}
+function tpRender() {
+  const F = state.view, res = state.result;
+  if (!F || !res) { $('tpList').innerHTML = ''; return; }
+  const rotas = tpRotas(res, F.rows);
+  $('btnTp').disabled = !rotas.length;
+  $('btnTp').textContent = rotas.length === 1 ? 'Baixar a saída TP (.xlsx)' : `Baixar as ${rotas.length} saídas TP (.xlsx)`;
+  $('tpList').innerHTML = rotas.length ? rotas.map(([rota, rs], i) => { const L = tpLinhas(res, rs); return `<button class="ghost" data-i="${i}">⬇ ${esc(tpNome(rota))} <span style="color:var(--muted)">· ${L.length} itens · ${fmtN(L.reduce((a, l) => a + (+l[5] || 0), 0))} vol</span></button>`; }).join('') : '<span class="lead">Nenhuma rota no filtro.</span>';
+}
+async function tpBaixar(lista) {
+  const res = state.result, files = lista.map(([rota, rs]) => ({ name: tpNome(rota), data: tpXlsx(res, rs) }));
+  await salvarArquivos(files, $('tpNote'));
+}
+$('btnTp').addEventListener('click', () => tpBaixar(tpRotas(state.result, state.view.rows)));
+$('tpList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) tpBaixar([tpRotas(state.result, state.view.rows)[+b.dataset.i]]); });
+
+
+// ---------- PDF do romaneio (pdf-lib) ----------
+// Código de barras Code 128 (subconjunto B), desenhado com retângulos
+const C128 = ['212222','222122','222221','121223','121322','131222','122213','122312','132212','221213','221312','231212','112232','122132','122231','113222','123122','123221','223211','221132','221231','213212','223112','312131','311222','321122','321221','312212','322112','322211','212123','212321','232121','111323','131123','131321','112313','132113','132311','211313','231113','231311','112133','112331','132131','113123','113321','133121','313121','211331','231131','213113','213311','213131','311123','311321','331121','312113','312311','332111','314111','221411','431111','111224','111422','121124','121421','141122','141221','112214','112412','122114','122411','142112','142211','241211','221114','413111','241112','134111','111242','121142','121241','114212','124112','124211','411212','421112','421211','212141','214121','412121','111143','111341','131141','114113','114311','411113','411311','113141','114131','311141','411131','211412','211214','211232','2331112'];
+function code128B(txt) {
+  const cs = [...String(txt)].map(ch => ch.charCodeAt(0) - 32).filter(v => v >= 0 && v < 95);
+  let sum = 104; cs.forEach((v, i) => { sum += v * (i + 1); });
+  return [104, ...cs, sum % 103, 106].map(v => C128[v]).join('');
+}
+function drawBarcode(page, txt, x, y, w, h, color) {
+  const pat = code128B(txt), mods = [...pat].reduce((a, n) => a + +n, 0) + 20; // 10 módulos de margem de cada lado
+  const m = Math.min(1.0, w / mods); let cx = x + 10 * m + (w - mods * m) / 2;
+  [...pat].forEach((n, i) => { const bw = +n * m; if (i % 2 === 0) page.drawRectangle({ x: cx, y, width: bw, height: h, color }); cx += bw; });
+}
+
+const WIN = new Set('€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ');
+const pdfTxt = s => String(s ?? '').replace(/[▶◀]/g, '>').split('').map(ch => (ch.charCodeAt(0) < 256 && ch.charCodeAt(0) !== 0x81) || WIN.has(ch) ? ch : '?').join('').replace(/[\r\n\t]+/g, ' ');
+const hex = h => { const n = parseInt(h.slice(1), 16); return PDFLib.rgb(((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255); };
+async function pdfRomaneio(res, R) {
+  const { PDFDocument, StandardFonts } = PDFLib;
+  const doc = await PDFDocument.create();
+  const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
+  const logoSrc = document.querySelector('.nx-logo img').src;
+  const logo = await doc.embedPng(Uint8Array.from(atob(logoSrc.split(',')[1]), c => c.charCodeAt(0)));
+  const C = { g1: hex('#0B3B22'), g2: hex('#2E8B4A'), soft: hex('#EAF5EE'), line: hex('#E1E9E3'), mut: hex('#5B6B61'), ink: hex('#16241B'), zebra: hex('#F7FBF8'), white: hex('#FFFFFF') };
+  const M = 40;
+  let page, W, H, y;
+  const fit = (t, f, s, w) => { t = pdfTxt(t); if (f.widthOfTextAtSize(t, s) <= w) return t; while (t.length && f.widthOfTextAtSize(t + '…', s) > w) t = t.slice(0, -1); return t + '…'; };
+  const text = (t, x, yy, o = {}) => { const f = o.b ? FB : F, s = o.s || 8.5; let tx = fit(t, f, s, o.w || 1e4); let xx = x; if (o.right) xx = x - f.widthOfTextAtSize(tx, s); if (o.center) xx = x - f.widthOfTextAtSize(tx, s) / 2; page.drawText(tx, { x: xx, y: yy, size: s, font: f, color: o.c || C.ink }); };
+  const vol = R.summary.reduce((a, s) => a + s.volumes, 0), peso = R.summary.reduce((a, s) => a + s.peso, 0);
+  const nova = (land) => {
+    page = doc.addPage(land ? [841.89, 595.28] : [595.28, 841.89]); W = page.getWidth(); H = page.getHeight();
+    page.drawRectangle({ x: M, y: H - 34, width: W - 2 * M, height: 3, color: C.g2 });
+    const lw = 120, lh = lw * 56 / 304; page.drawImage(logo, { x: M, y: H - 50 - lh + 8, width: lw, height: lh });
+    page.drawLine({ start: { x: M + lw + 14, y: H - 70 }, end: { x: M + lw + 14, y: H - 44 }, thickness: 0.8, color: C.line });
+    text(`Romaneio ${R.num || '—'} · ${R.rotas.join(', ') || '—'}`, M + lw + 26, H - 57, { b: true, s: 13, c: C.g1 });
+    text(`CARREGAMENTO ${R.horaCarreg.join(', ') || '—'} · ${fmtN(vol)} VOLUMES` + (res.temPeso ? ` · ${fmtN(peso, 3)} KG` : '') + ` · ${R.summary.length} LOJAS`, M + lw + 26, H - 69, { s: 7.5, c: C.mut });
+    text('W ARRAES - Gerência Transporte · CNPJ 70.070.143/0001-55', W / 2, 22, { s: 6.5, c: C.mut, center: true });
+    text(`Página ${doc.getPageCount()}`, W - M, 22, { s: 6.5, c: C.mut, right: true });
+    y = H - 92;
+  };
+  const titulo = t => { if (y < 90) nova(); page.drawRectangle({ x: M, y: y - 3, width: 3, height: 14, color: C.g2 }); text(t, M + 9, y, { b: true, s: 11, c: C.g1 }); y -= 20; };
+  // tabela simples: cols = [{t, w, right}]
+  const tabela = (cols, rows, o = {}) => {
+    const rh = o.rh || 14, head = () => { let x = M; cols.forEach(c => { text(c.t, c.right ? x + c.w - 4 : x + 4, y, { b: true, s: 7.5, c: C.g2, right: c.right, w: c.w - 8 }); x += c.w; }); page.drawLine({ start: { x: M, y: y - 4 }, end: { x: W - M, y: y - 4 }, thickness: 0.6, color: C.line }); y -= rh; };
+    head();
+    rows.forEach((r, i) => {
+      const h = r.h || rh, ex = h - rh;
+      if (y - ex < 40) { nova(o.land); head(); }
+      if (r.bold) page.drawRectangle({ x: M, y: y - 4 - ex, width: W - 2 * M, height: h, color: C.soft });
+      else if (i % 2) page.drawRectangle({ x: M, y: y - 4 - ex, width: W - 2 * M, height: h, color: C.zebra });
+      const ty = y - ex / 2;
+      let x = M; cols.forEach((c, j) => {
+        if (c.bar) { if (r.bar) drawBarcode(page, r.bar, x + 2, y - 4 - ex + 3, c.w - 4, h - 6, C.ink); }
+        else text(r.v[j], c.right ? x + c.w - 4 : x + 4, ty, { s: 8, b: r.bold || (j === 0 && o.b0), right: c.right, w: c.w - 8, c: j === 0 && o.b0 ? C.g1 : C.ink });
+        x += c.w;
+      });
+      y -= h;
+    });
+    y -= 10;
+  };
+  nova();
+  // 1) sequência de entrega
+  titulo('Sequência de entrega');
+  const grade = res.useGrade;
+  tabela([{ t: 'SEQ', w: 52 }, { t: 'H. ENTREGA', w: 62 }, { t: 'LOJA', w: 88 }, { t: grade ? 'SHOPPING / ENDEREÇO' : 'ROTA', w: 223 }, { t: 'ITENS', w: 40, right: true }, { t: 'VOLUMES', w: 50, right: true }],
+    [...R.summary.map(s => ({ v: [s.seq ?? '—', s.horaGrade || '—', s.loja, grade ? [s.shopping, s.endereco].filter(Boolean).join(' — ') : s.rota, s.itens, fmtN(s.volumes)] })),
+     { bold: true, v: ['TOTAL', '', `${R.summary.length} lojas`, '', R.summary.reduce((a, s) => a + s.itens, 0), fmtN(vol)] }], { b0: true });
+  // 2) paletização + mapa
+  const P = palPlano(R);
+  if (P) {
+    titulo(`Paletização · ${P.N} paletes sem misturar temperaturas, ${P.lado} lado a lado`);
+    text(palResumo(P), M, y, { s: 8, c: C.mut }); y -= 16;
+    tabela([{ t: 'CARREGAR', w: 50 }, { t: 'PALETE', w: 40 }, { t: 'TEMPERATURA', w: 62 }, { t: 'POSIÇÃO NO BAÚ', w: 100 }, { t: 'CLIENTES NO PALETE (SEQ. DE ENTREGA)', w: 218 }, { t: 'VOLUMES', w: 45, right: true }],
+      P.pal.map(p => ({ v: [p.carregar + 'º', p.id, p.zona.nome, `Fileira ${p.fileira} de ${P.fileiras}, ${palNomeLado(p.posLado, P.lado)}`, palItensTxt(p), p.vol] })), { b0: true });
+    nova(true);
+    titulo('Mapa de carregamento · visto de cima, da cabine até a porta traseira');
+    const cab = 60, porta = 18, gap = 5, areaW = W - 2 * M - cab - porta - 30, cw = Math.min(150, (areaW - (P.fileiras - 1) * gap) / P.fileiras);
+    const ch = Math.min(110, (y - 100 - (P.lado - 1) * gap) / P.lado), top = y - 24, x0 = M + cab + 6;
+    const bodyH = P.lado * ch + (P.lado - 1) * gap;
+    page.drawRectangle({ x: M, y: top - bodyH + 8, width: cab - 6, height: bodyH - 16, color: C.g1 });
+    text('CABINE', M + (cab - 6) / 2, top - bodyH / 2 - 3, { b: true, s: 9, c: C.white, center: true });
+    page.drawRectangle({ x: x0 - 3, y: top - bodyH - 3, width: P.fileiras * (cw + gap) + 1, height: bodyH + 6, borderColor: hex('#9AAFA2'), borderWidth: 1.2, color: hex('#F4F7F5') });
+    page.drawRectangle({ x: x0 + 4, y: top + 3, width: cw - 8, height: 5, color: C.g2 });
+    text('PORTA LATERAL (lado direito)', x0 + cw / 2, top + 12, { b: true, s: 7.5, c: C.g1, center: true });
+    const px = x0 + P.fileiras * (cw + gap); page.drawRectangle({ x: px, y: top - bodyH - 3, width: 6, height: bodyH + 6, color: C.g2 });
+    text('PORTA', px + 10, top - bodyH / 2 + 2, { b: true, s: 8, c: C.g1 }); text('TRASEIRA', px + 10, top - bodyH / 2 - 8, { b: true, s: 8, c: C.g1 });
+    for (const p of P.pal) {
+      const x = x0 + (p.fileira - 1) * (cw + gap), yy = top - (P.row(p) + 1) * ch - P.row(p) * gap;
+      const [bg, bd] = P.cor(p);
+      page.drawRectangle({ x, y: yy, width: cw, height: ch, color: hex(bg), borderColor: hex(bd), borderWidth: 1.5 });
+      text(p.id, x + 6, yy + ch - 14, { b: true, s: 11 });
+      text(p.carregar + 'º carregar', x + cw - 6, yy + ch - 13, { b: true, s: 7.5, c: hex(bd), right: true });
+      const max = Math.max(1, Math.floor((ch - 40) / 10));
+      p.itens.slice(0, max).forEach((it, i) => text(`${it.seq} ${it.loja} · ${it.vol}`, x + 6, yy + ch - 28 - i * 10, { s: 7, w: cw - 12 }));
+      if (p.itens.length > max) text(`+${p.itens.length - max} lojas`, x + 6, yy + ch - 28 - max * 10, { s: 6.5, c: C.mut });
+      text(p.zona.nome, x + 6, yy + 6, { s: 7, c: hex(bd) });
+      text(p.vol + ' vol', x + cw - 6, yy + 6, { s: 7, c: C.mut, right: true });
+    }
+    y = top - bodyH - 24;
+    text('Lado esquerdo · Carregue pela porta traseira na ordem 1º, 2º, 3º… Congelados no fundo (primeiras entregas junto da porta lateral), depois resfriados e secos.', M, y, { s: 8, c: C.mut });
+    nova();
+  } else y -= 4;
+  // 3) itens por loja, na ordem de entrega
+  titulo('Itens por loja');
+  const h = res.header, ix = n => h.findIndex(x => norm(x) === n);
+  const iL = ix('LOJA'), iRo = ['OBS.', 'OBS', 'ROTA'].map(ix).find(i => i >= 0), iP = ix('PRODUTO'), iD = ix('DESCRICAO'), iQ = ix('QTDE'), iU = ix('UM'), iT = ix('TEMP'), iO = ix('OC');
+  for (const s of R.summary) {
+    const its = R.rows.filter(r => norm(r[iL]) === s.loja && (iRo == null || norm(r[iRo]) === s.rota));
+    if (!its.length) continue;
+    if (y < 110) nova();
+    text(`${s.seq ?? '—'}  ${s.loja}`, M, y, { b: true, s: 9.5, c: C.g1 }); text(`${its.length} itens · ${fmtN(s.volumes)} vol`, W - M, y, { s: 8, c: C.mut, right: true }); y -= 15;
+    // código de barras (Code 128 do código do produto) só nos itens resfriados
+    tabela([{ t: 'OC', w: 44 }, { t: 'CÓDIGO', w: 46 }, { t: 'PRODUTO', w: 188 }, { t: 'CÓD. BARRAS', w: 101, bar: true }, { t: 'QTDE', w: 30, right: true }, { t: 'UM', w: 26 }, { t: 'TEMP', w: 80 }],
+      its.map(r => { const resf = iT >= 0 && zonaDe(r[iT]) === 'R'; return { v: [iO >= 0 ? r[iO] : '', r[iP], r[iD], '', r[iQ], iU >= 0 ? r[iU] : '', iT >= 0 ? r[iT] : ''], bar: resf ? String(r[iP] ?? '').trim() : null, h: resf ? 30 : null }; }), { rh: 12.5 });
+  }
+  return await doc.save();
+}
+const pdfNome = R => arquivoNome(R).replace(/\.xlsx$/, '.pdf');
+async function pdfBaixar(lista, note) {
+  note.textContent = 'Gerando PDF…';
+  if (typeof PDFLib === 'undefined') { note.textContent = 'A biblioteca de PDF não carregou. Verifique a conexão e recarregue a página.'; return; }
+  try {
+    const files = [];
+    for (const R of lista) files.push({ name: pdfNome(R), data: await pdfRomaneio(state.result, R), pdf: true });
+    await salvarArquivos(files, note);
+  } catch (e) { note.textContent = 'Não foi possível gerar o PDF (' + (e.message || e) + ').'; }
+}
+$('btnPdf').addEventListener('click', () => pdfBaixar(state.view.roms, $('dlNote')));
+$('dlListPdf').addEventListener('click', e => { const b = e.target.closest('button'); if (b) pdfBaixar([state.view.roms[+b.dataset.i]], $('dlNote')); });
+
+
 $('btnCopy').addEventListener('click', async () => {
   const res = state.result;
-  const tsv = [res.header, ...res.rows].map(r => r.map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
+  const tsv = [res.header, ...(state.view ? state.view.rows : res.rows)].map(r => r.map(v => String(v ?? '').replace(/[\t\n]/g, ' ')).join('\t')).join('\n');
   try { await navigator.clipboard.writeText(tsv); $('dlNote').textContent = '✓ Copiado — cole direto no Excel.'; }
   catch { $('dlNote').textContent = 'O navegador bloqueou a cópia.'; }
 });
