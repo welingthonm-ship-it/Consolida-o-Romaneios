@@ -10,8 +10,6 @@ As planilhas são lidas e geradas no navegador de quem usa; nada é enviado a se
 3. **Romaneio** (.xls) — relatório com um ou vários romaneios.
 4. **Controle de separação** (.csv, opcional) — status por loja e conferência de volumes.
 
-A **Grade** e a **Programação** ficam travadas: são salvas no navegador (IndexedDB), continuam após recarregar a página ou usar *Zerar e recomeçar*, e só mudam quando outro arquivo é enviado no card.
-
 Clique em **Consolidar**. Depois dá para filtrar por romaneio e rota.
 
 ## O que o portal gera
