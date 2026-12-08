@@ -22,6 +22,7 @@ Clique em **Consolidar**. Depois dá para filtrar por romaneio e rota.
 ## Regras da sequência
 - **Número** = ordem de entrega da loja na Grade (TRANSIT TIME + HORÁRIO DE ENTREGA), só com as lojas do romaneio.
 - **Letra** = ponto de parada. Repete enquanto as paradas seguidas forem no mesmo local; se a sequência quebrar, muda. Ex.: `1 - A`, `2 - A`, `3 - B`.
+- **Loja fora da rota da Grade**: o portal busca a loja nas outras rotas da Grade e junta as rotas (seguindo a SEQ da Programação quando ela tem todas as lojas). Loja que não está na Grade usa a SEQ / H. ENTREGA da Programação; se também não estiver na Programação, entra no fim, na ordem do romaneio. Nenhuma loja fica sem sequência, e cada caso é avisado na tela.
 - **Mesmo local** = mesma cidade e mesmo número no endereço, ou nome do shopping com 2+ coincidências contando a palavra SHOPPING ("X SH" é comparado à parte de "Shopping X").
 
 ## Paletização

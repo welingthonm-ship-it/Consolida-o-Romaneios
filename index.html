@@ -304,7 +304,7 @@ function parseProg(rows, rawRows) {
   if (!hd) throw new Error('Não encontrei a coluna LOJA na Programação.');
   const c = n => hd.cols.indexOf(n);
   const iLoja = c('LOJA'), iRota = c('ROTA'), iSub = c('SUB-ROTA'), iSeq = c('SEQ'),
-        iH = c('H. ENTREGA'), iPeso = c('PEDIDO'),
+        iH = c('H. ENTREGA'), iPeso = c('PEDIDO'), iDesc = c('DESCRICAO'), iCid = c('CIDADE'),
         iHC = hd.cols.findIndex(h => h.startsWith('HOR') && h.includes('CARREG')),
         iDC = hd.cols.findIndex(h => h.startsWith('DATA') && h.includes('CARREG')), iVe = c('VEICULO');
   const out = []; let prevKey = null, counter = 0;
@@ -319,7 +319,8 @@ function parseProg(rows, rawRows) {
     out.push({
       loja, rota, subrota: sub, seq: Number.isFinite(raw) && raw > 0 ? raw : counter,
       hEntrega: iH >= 0 ? fmtHora(rawRow[iH], row[iH]) : '', peso: iPeso >= 0 ? toNum(rawRow[iPeso]) : 0,
-      dataCarreg: iDC >= 0 ? fmtData(rawRow[iDC], row[iDC]) : '', horaCarreg: iHC >= 0 ? fmtHora(rawRow[iHC], row[iHC]) : '', veiculo: iVe >= 0 ? norm(row[iVe]) : ''
+      dataCarreg: iDC >= 0 ? fmtData(rawRow[iDC], row[iDC]) : '', horaCarreg: iHC >= 0 ? fmtHora(rawRow[iHC], row[iHC]) : '', veiculo: iVe >= 0 ? norm(row[iVe]) : '',
+      descricao: iDesc >= 0 ? String(row[iDesc] ?? '').trim() : '', cidade: iCid >= 0 ? norm(row[iCid]) : ''
     });
   }
   return out;
@@ -340,9 +341,13 @@ function parseRomaneio(rows) {
 }
 
 // ---------- Sequência pela Grade: 1 - A, 2 - B, 3 - B ... ----------
-function sequenciaGrade(grade, rotaRom, lojasRom, diaRom, progSeq) {
+// Sequência de um romaneio. Ordem de busca de cada loja:
+// 1) rota da Grade do romaneio (ou a de mais lojas em comum); 2) outras rotas da Grade onde a loja está;
+// 3) Programação (SEQ / H. ENTREGA), para loja que não está na Grade; 4) ordem do próprio romaneio.
+// Assim nenhuma loja fica sem sequência; as que não vieram da Grade são avisadas.
+function sequenciaGrade(grade, rotaRom, lojasRom, diaRom, progInfo) {
   const grupos = new Map();
-  for (const g of grade) { if (!grupos.has(g.sub)) grupos.set(g.sub, []); grupos.get(g.sub).push(g); }
+  for (const g of grade || []) { if (!grupos.has(g.sub)) grupos.set(g.sub, []); grupos.get(g.sub).push(g); }
   let best = null;
   for (const [sub, lista] of grupos) {
     const lojasG = new Set(lista.map(x => x.loja));
@@ -353,10 +358,7 @@ function sequenciaGrade(grade, rotaRom, lojasRom, diaRom, progSeq) {
     const score = nome + hits + dia;
     if (!best || score > best.score) best = { sub, lista, hits, score, porDia: dia > 0, porNome: nome > 0 };
   }
-  if (!best) return null;
-  // lojas do romaneio que não estão na sub-rota escolhida: busca em outras sub-rotas da Grade
-  // (romaneio que junta lojas de mais de uma rota), preferindo o mesmo dia de carregamento
-  const usadas = [best], cobertas = new Set(best.lista.map(x => x.loja));
+  const usadas = best ? [best] : [], cobertas = new Set(best ? best.lista.map(x => x.loja) : []);
   for (;;) {
     const falta = [...lojasRom].filter(l => !cobertas.has(l));
     if (!falta.length) break;
@@ -372,29 +374,54 @@ function sequenciaGrade(grade, rotaRom, lojasRom, diaRom, progSeq) {
     if (!extra) break;
     usadas.push(extra); extra.lista.forEach(x => cobertas.add(x.loja));
   }
-  const extras = usadas.slice(1).map(u => u.sub);
-  // cada rota da Grade fica num bloco contínuo; os blocos seguem a ordem da primeira entrega de cada um
   const ordem = (a, b) => a.transit - b.transit || a.hMin - b.hMin || a.ord - b.ord;
   const blocos = usadas.map(u => u.lista.filter(x => lojasRom.has(x.loja)).sort(ordem)).filter(b => b.length);
   blocos.sort((a, b) => ordem(a[0], b[0]));
-  let paradas = blocos.flat(), porProg = false;
-  // rotas juntadas: se a Programação dá a SEQ de todas as lojas nesta rota, segue a ordem dela
-  if (blocos.length > 1 && progSeq) {
-    const sq = x => progSeq(x.loja);
-    if (paradas.every(x => Number.isFinite(sq(x)))) { paradas = [...paradas].sort((a, b) => sq(a) - sq(b) || ordem(a, b)); porProg = true; }
+  let paradas = [];
+  { const vistos = new Set(); for (const p of blocos.flat()) if (!vistos.has(p.loja)) { vistos.add(p.loja); paradas.push(p); } }
+
+  // lojas que não estão em nenhuma rota da Grade
+  const semGrade = [], semNada = [];
+  let ordRom = 0;
+  for (const loja of lojasRom) {
+    ordRom++;
+    if (cobertas.has(loja)) continue;
+    const pi = progInfo ? progInfo(loja) : null;
+    const hE = pi ? pi.hEntrega || '' : '';
+    const st = { loja, fonte: pi ? 'prog' : 'rom', transit: 0, hEntrega: hE, hMin: horaMin(hE), ord: 1e9 + ordRom, diaEntrega: '',
+      descricao: pi ? pi.descricao || '' : '', endereco: '', cidade: pi ? pi.cidade || '' : '', num: '', addr: '',
+      nome: pi && pi.descricao ? nomeShopping(pi.descricao, '', pi.cidade || '') : null, horaCarreg: pi ? pi.horaCarreg || '' : '' };
+    (pi ? semGrade : semNada).push(st);
   }
-  const vistos = new Set(), seqs = new Map();
-  const grupos2 = []; let n = 0;
+
+  const sq = x => { const pi = progInfo ? progInfo(x.loja) : null; return pi && (pi.rota === rotaRom || pi.subrota === rotaRom) ? Number(pi.seq) : NaN; };
+  let porProg = false;
+  const todas = paradas.concat(semGrade);
+  if ((blocos.length > 1 || semGrade.length) && todas.length && todas.every(x => Number.isFinite(sq(x)))) {
+    // rotas juntadas ou loja fora da Grade: a Programação tem a SEQ de todas -> segue a Programação
+    paradas = todas.sort((a, b) => sq(a) - sq(b) || ordem(a, b)); porProg = true;
+  } else {
+    // encaixa cada loja fora da Grade pelo horário de entrega da Programação
+    for (const st of semGrade) {
+      const i = st.hMin < 99999 ? paradas.findIndex(p => p.hMin > st.hMin) : -1;
+      if (i < 0) paradas.push(st); else paradas.splice(i, 0, st);
+    }
+  }
+  paradas = paradas.concat(semNada);
+  if (!paradas.length) return null;
+
+  const seqs = new Map(), grupos2 = []; let n = 0;
   for (const p of paradas) {
-    if (vistos.has(p.loja)) continue; vistos.add(p.loja);
     n++;
     // só continua a mesma letra se a parada anterior for no mesmo local; se a sequência quebrar, vira outra letra
     const atual = grupos2[grupos2.length - 1];
     if (atual && atual.some(q => mesmoLocal(q, p))) atual.push(p); else grupos2.push([p]);
     const l = grupos2.length - 1;
-    seqs.set(p.loja, { num: n, letra: letra(l), label: `${n} - ${letra(l)}`, hEntrega: p.hEntrega, diaEntrega: p.diaEntrega, endereco: p.endereco, shopping: p.descricao, horaCarreg: p.horaCarreg });
+    seqs.set(p.loja, { num: n, letra: letra(l), label: `${n} - ${letra(l)}`, hEntrega: p.hEntrega, diaEntrega: p.diaEntrega, endereco: p.endereco, shopping: p.descricao, horaCarreg: p.horaCarreg, fonte: p.fonte || 'grade' });
   }
-  return { subGrade: best.sub, extras, porProg, hits: [...lojasRom].filter(l => cobertas.has(l)).length, total: lojasRom.size, porDia: best.porDia, porNome: best.porNome, seqs };
+  return { subGrade: best ? best.sub : null, extras: usadas.slice(1).map(u => u.sub), porProg,
+    hits: [...lojasRom].filter(l => cobertas.has(l)).length, total: lojasRom.size, porDia: best ? best.porDia : false, porNome: best ? best.porNome : false,
+    semGrade: semGrade.map(x => x.loja), semNada: semNada.map(x => x.loja), seqs };
 }
 
 // ---------- Consolidação ----------
@@ -433,8 +460,8 @@ function consolidate({ grade, prog, exps, romDate }, { sort = true } = {}) {
   const diaRom = diaSemana(romDate);
   const assoc = [], seqMap = new Map();
   if (useGrade) for (const [rk, gr] of grupos) {
-    const progSeq = loja => { const p = progLR.get(loja + '|' + gr.rota); return p ? Number(p.seq) : NaN; };
-    const s = sequenciaGrade(grade, gr.rota, gr.lojas, diaRom, progSeq);
+    const progInfo = loja => findProg(loja, gr.rota);
+    const s = sequenciaGrade(grade, gr.rota, gr.lojas, diaRom, progInfo);
     assoc.push({ rom: gr.rom, rota: gr.rota, ...(s || { subGrade: null, hits: 0, total: gr.lojas.size }) });
     if (s) for (const [loja, v] of s.seqs) seqMap.set(rk + '|' + loja, v);
   }
@@ -683,6 +710,8 @@ function showResult(res) {
     if (!a.subGrade) msg(`${r}: rota não encontrada na Grade.`, 'warn');
     else if (!a.porNome) msg(`${r}: esse código não existe na Grade — usei a rota <b>${esc(a.subGrade)}</b>, que tem ${a.hits} de ${a.total} lojas${a.porDia ? ` e carrega no mesmo dia da semana (${esc(res.diaRom)})` : ''}. Confira.`, 'warn');
     if (a.extras && a.extras.length) msg(`${r}: o romaneio tem lojas de mais de uma rota da Grade — juntei <b>${esc(a.subGrade)}</b> com <b>${a.extras.map(esc).join(', ')}</b>${a.porProg ? ' e segui a ordem de entrega (SEQ) da Programação' : ' (cada rota num bloco, na ordem da primeira entrega de cada uma)'}. Confira.`, 'warn');
+    if (a.semGrade && a.semGrade.length) msg(`${r}: <b>${a.semGrade.map(esc).join(', ')}</b> não ${a.semGrade.length > 1 ? 'estão' : 'está'} na Grade — a sequência veio da Programação (SEQ / H. ENTREGA). Atualize a Grade.`, 'warn');
+    if (a.semNada && a.semNada.length) msg(`${r}: <b>${a.semNada.map(esc).join(', ')}</b> não ${a.semNada.length > 1 ? 'estão' : 'está'} na Grade nem na Programação — ${a.semNada.length > 1 ? 'entraram' : 'entrou'} no fim da sequência, na ordem do romaneio. Confira.`, 'warn');
   }
   if (res.missing.size) msg((res.useGrade ? 'Lojas sem sequência (código não encontrado em nenhuma rota da Grade): <b>' : 'Lojas sem sequência: <b>') + [...res.missing].map(([l, n]) => `${esc(l)} (${n} itens)`).join(', ') + '</b>.', 'warn');
   else msg('✓ Todas as lojas dos romaneios receberam a sequência de entrega.', 'ok');
