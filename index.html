@@ -1108,7 +1108,11 @@ const hex = h => { const n = parseInt(h.slice(1), 16); return PDFLib.rgb(((n >> 
 async function pdfRomaneio(res, R) {
   const { PDFDocument, StandardFonts } = PDFLib;
   const doc = await PDFDocument.create();
-  try { doc.setTitle(`Romaneio ${R.num || ''} · Rota ${(R.rotas || []).join(', ')}`); doc.setSubject(`Romaneio ${R.num || ''} - Rota ${(R.rotas || []).join(', ')}`); doc.setAuthor('Nexxa'); } catch (e) {}
+  try {
+    const hp = (R.horaCarreg || []).join(', ');
+    const desc = `Romaneio ${R.num || ''} · Rota ${(R.rotas || []).join(', ')}` + (hp ? ` · Carregamento ${hp}` : '');
+    doc.setTitle(desc); doc.setSubject(desc); doc.setAuthor('Nexxa');
+  } catch (e) {}
   const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
   const logoSrc = document.querySelector('.nx-logo img').src;
   const logo = await doc.embedPng(Uint8Array.from(atob(logoSrc.split(',')[1]), c => c.charCodeAt(0)));
