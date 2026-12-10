@@ -1108,6 +1108,7 @@ const hex = h => { const n = parseInt(h.slice(1), 16); return PDFLib.rgb(((n >> 
 async function pdfRomaneio(res, R) {
   const { PDFDocument, StandardFonts } = PDFLib;
   const doc = await PDFDocument.create();
+  try { doc.setTitle(`Romaneio ${R.num || ''} · Rota ${(R.rotas || []).join(', ')}`); doc.setSubject(`Romaneio ${R.num || ''} - Rota ${(R.rotas || []).join(', ')}`); doc.setAuthor('Nexxa'); } catch (e) {}
   const F = await doc.embedFont(StandardFonts.Helvetica), FB = await doc.embedFont(StandardFonts.HelveticaBold);
   const logoSrc = document.querySelector('.nx-logo img').src;
   const logo = await doc.embedPng(Uint8Array.from(atob(logoSrc.split(',')[1]), c => c.charCodeAt(0)));
@@ -1205,7 +1206,11 @@ async function pdfRomaneio(res, R) {
   }
   return await doc.save();
 }
-const pdfNome = R => arquivoNome(R).replace(/\.xlsx$/, '.pdf');
+// nome do PDF: Romaneio <número> <rota(s)> <horário>.pdf
+const pdfNome = R => {
+  const rotas = (R.rotas || []).map(r => String(r).replace(/[^\w.-]/g, '')).filter(Boolean).join('_');
+  return arquivoNome(R).replace(/^(Romaneio \S+)/, (m) => rotas ? m + ' ' + rotas : m).replace(/\.xlsx$/, '.pdf');
+};
 async function pdfBaixar(lista, note) {
   note.textContent = 'Gerando PDF…';
   if (typeof PDFLib === 'undefined') { note.textContent = 'A biblioteca de PDF não carregou. Verifique a conexão e recarregue a página.'; return; }

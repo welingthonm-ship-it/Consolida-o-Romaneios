@@ -14,7 +14,7 @@ Clique em **Consolidar**. Depois dá para filtrar por romaneio e rota.
 
 ## O que o portal gera
 - **Planilha por romaneio** — `Romaneio <número> <HHhMM>.xlsx`, com cabeçalho (romaneio, rota, data/hora de carregamento, volumes, peso), itens com SEQ ENTREGA, H. ENTREGA e SHOPPING / ENDEREÇO, resumo por loja e, quando há paletes, as abas Paletes e Mapa de carregamento.
-- **PDF por romaneio** — sequência de entrega, paletização, mapa do baú e itens por loja, com código de barras (Code 128 do código do produto) nos itens resfriados.
+- **PDF por romaneio** — `Romaneio <número> <rota> <HHhMM>.pdf`, com romaneio e rota também no título do documento; sequência de entrega, paletização, mapa do baú e itens por loja, com código de barras (Code 128 do código do produto) nos itens resfriados.
 - **Saída TP** — `Modelo_Universal_Romaneio_<ROTA>.xlsx`, um arquivo por rota: NOTA FISCAL (prefixo + OC + número da loja na OC), CNPJ, NOME FANTASIA, CODIGO PRODUTO, PRODUTO, QTE, LOTE. Com o relatório de separação por produto, a QTE sai pela quantidade separada.
 
 ## Regras da sequência
